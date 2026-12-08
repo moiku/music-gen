@@ -54,9 +54,21 @@ API キーは `~/.secrets/api_keys.env` に `ANTHROPIC_API_KEY=...` と書くか
 ./mg start     # バックグラウンドで起動して URL を表示
 ./mg stop      # 停止（AIモデルのメモリも解放）
 ./mg status    # 状態を確認（restart / log もある）
+./mg install   # Mac の再起動後も、ログインすると自動で起動するようにする（macOS）
 ```
 
 起動したら、ブラウザで表示された URL（既定は `http://127.0.0.1:8890/`）を開きます。
+
+### 自動起動と再開
+
+`./mg install` は、macOS の LaunchAgent（`~/Library/LaunchAgents/`）にサーバーを登録します。
+
+- Mac を再起動しても、ログインすると自動でサーバーが起動します。
+- プロセスが落ちたときは、数秒で再起動します。
+- 曲を作成している最中に落ちたり、Mac を再起動したりした場合は、サーバーが起動したときに続きから再開します。完成していた曲は残り、足りない曲数だけを作り直します。書き出し中だったものは、最初からやり直します。
+- `./mg stop` で止めると、次にログインするまでは止まったままです。自動起動をやめるには `./mg uninstall` を実行します。
+
+登録名は、`musicgen.local.env` の `MUSICGEN_LABEL` で変えられます。
 
 ほかの端末から使う場合は、`musicgen.local.env`（git の管理外）に、VPN（Tailscale など）のアドレスを `MUSICGEN_HOST=...` と書きます。ポートは `MUSICGEN_PORT=...` で変えられます。このサーバーには認証がないので、インターネットに直接公開しないでください。
 

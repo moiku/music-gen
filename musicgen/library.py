@@ -12,6 +12,7 @@ library/
 import json
 import os
 import secrets
+import shutil
 import time
 from pathlib import Path
 
@@ -93,6 +94,40 @@ def enqueue(kind: str, **payload) -> dict:
 def list_jobs(limit: int = 30) -> list[dict]:
     jobs = [read_json(p) for p in sorted(JOBS.glob("j*.json"), reverse=True)[:limit]]
     return [j for j in jobs if j]
+
+
+def recover_jobs() -> int:
+    """Called when the server starts: put jobs that were running when it stopped back in the queue.
+
+    - generate: takes that finished (status "ready") are kept; incomplete ones are deleted and
+      only the missing number of takes is queued again.
+    - finish: queued again as is (it rewrites the same files).
+    Returns how many jobs were put back.
+    """
+    n = 0
+    for p in sorted(JOBS.glob("j*.json")):
+        j = read_json(p)
+        if not j or j.get("status") != "running":
+            continue
+        resumed = j.get("resumed", 0) + 1
+        if j["kind"] == "generate":
+            total = j.get("n_total", j["n"])
+            done = 0
+            for md in request_dir(j["request_id"]).glob("t*/meta.json"):
+                meta = read_json(md)
+                if meta and meta.get("status") == "ready":
+                    done += 1
+                else:
+                    shutil.rmtree(md.parent, ignore_errors=True)
+            if total - done <= 0:
+                update_json(p, status="done", message=f"{total} 曲を作成しました", progress=1.0)
+                continue
+            update_json(p, status="queued", n=total - done, n_total=total, resumed=resumed,
+                        progress=done / total, message=f"再起動後に再開待ち（残り {total - done} 曲）")
+        else:
+            update_json(p, status="queued", resumed=resumed, message="再起動後に再開待ち")
+        n += 1
+    return n
 
 
 def next_job(kinds: tuple[str, ...]) -> Path | None:

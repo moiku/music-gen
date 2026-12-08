@@ -18,7 +18,7 @@ from pydantic import BaseModel
 
 from .config import ACE_PYTHON, ENDINGS, JOBS, LENGTH_PRESETS, LIBRARY, ROOT, ending_of, snap_to_bars
 from .library import (create_request, enqueue, find_item, list_jobs, list_requests, read_json,
-                      update_json)
+                      recover_jobs, update_json)
 
 app = FastAPI(title="music-gen")
 STATIC = Path(__file__).parent / "static"
@@ -96,7 +96,8 @@ def jobs():
 def _start(req: dict, n: int, parent: str | None = None) -> dict:
     bars, seconds = snap_to_bars(req["seconds"], req["bpm"])
     req = create_request({**req, "bars": bars, "seconds": seconds, "requested_seconds": req["seconds"]})
-    job = enqueue("generate", request_id=req["id"], n=max(1, min(n, 12)), parent=parent)
+    n = max(1, min(n, 12))
+    job = enqueue("generate", request_id=req["id"], n=n, n_total=n, parent=parent)
     ensure_worker()
     return {"request": req, "job": job}
 
@@ -180,12 +181,11 @@ def main() -> None:
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8890)
     a = ap.parse_args()
-    if any(j.get("status") in ("queued", "running") for j in list_jobs()):
-        # jobs left from a previous run: mark running ones as interrupted, keep queued ones
-        for p in JOBS.glob("j*.json"):
-            j = read_json(p)
-            if j and j.get("status") == "running":
-                update_json(p, status="error", message="サーバーの再起動により中断しました")
+    # Jobs left from a previous run (reboot, crash, ./mg stop) continue where they stopped.
+    n = recover_jobs()
+    if n:
+        print(f"{n} job(s) put back in the queue", flush=True)
+    if any(j.get("status") == "queued" for j in list_jobs()):
         ensure_worker()
     uvicorn.run(app, host=a.host, port=a.port, log_level="warning")
 
